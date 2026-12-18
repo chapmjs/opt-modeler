@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model grader</title>
+<meta name="claude:search" content="A grading page for the optimization modeler. An instructor drops in a key model and a batch of student model files or a Canvas submissions zip, and gets one table with each student's status, plan, objective value and whether it matches the key. Plain white workspace with a sortable results table.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#f2f2ef);--soft:light-dark(#5b5b57,#b3b3ad);--plane:light-dark(#d8d8d4,#2c2c2a);--line:light-dark(#bdbdb8,#454542);--hi:#ffe600;--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);cursor:pointer}
+button:focus-visible,label.drop:focus-within{outline:3px solid var(--hi);outline-offset:1px}
+h1{font-size:clamp(32px,4vw,44px);line-height:1.05;font-weight:500;margin:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding:24px max(4vw,16px) 16px;border-bottom:1.5px solid var(--ink)}
+header p{margin:6px 0 0;color:var(--soft)}
+header a{color:inherit}
+.drops{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:16px;padding:20px max(4vw,16px)}
+@media(max-width:700px){.drops{grid-template-columns:minmax(0,1fr)}}
+label.drop{display:block;border:2px dashed var(--line);padding:20px;cursor:pointer;min-height:120px}
+label.drop.on{border-color:var(--ink);background:var(--plane)}
+label.drop b{display:block;font-size:19px;font-weight:700}
+label.drop span{color:var(--soft);font-size:15px}
+label.drop .got{color:var(--ink);font-weight:500;display:block;margin-top:8px}
+</style>
+<header>
+  <div>
+    <h1>Model grader</h1>
+    <p>Check a batch of model files against a key · <a href="./">open the modeler</a></p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button id="csv" type="button">Download table (CSV)</button>
+    <button id="clear" type="button">Clear</button>
+  </div>
+</header>
+
+<section class="drops">
+  <label class="drop" id="dKey" for="fKey">
+    <b>1. Key</b>
+    <span>Drop your key model (.json), or click to choose it.</span>
+    <span class="got" id="gKey"></span>
+    <input id="fKey" type="file" accept=".json,application/json" class="sr">
+  </label>
+  <label class="drop" id="dSub" for="fSub">
+    <b>2. Student files</b>
+    <span>Drop the Canvas "Download Submissions" zip, or any number of .json files. Click to choose them.</span>
+    <span class="got" id="gSub"></span>
+    <input id="fSub" type="file" accept=".json,.zip,application/json,application/zip" multiple class="sr">
+  </label>
+</section>
+
+<style>
+.sum{display:flex;flex-wrap:wrap;gap:8px 28px;padding:0 max(4vw,16px) 12px}
+.sum div{font-size:15px;color:var(--soft)}
+.sum b{display:block;font-size:32px;line-height:1.1;font-weight:500;color:var(--ink)}
+.tw{padding:0 max(4vw,16px) 40px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:500;color:var(--soft);cursor:pointer;white-space:nowrap}
+th[aria-sort]::after{content:" ↕";color:var(--line)}
+td.n{text-align:right;white-space:nowrap}
+.ok{background:var(--hi);color:#111;padding:0 8px;white-space:nowrap}
+.no{color:var(--bad);font-weight:700;white-space:nowrap}
+.flag{display:block;color:var(--bad);font-size:13px}
+td button{min-height:36px;padding:0 10px;font-size:14px}
+.empty{color:var(--soft);padding:24px 0}
+</style>
+<section class="sum" id="sum"></section>
+<section class="tw">
+  <div class="scroll" style="overflow-x:auto">
+    <table class="stack" id="tbl"></table>
+  </div>
+  <p class="empty" id="empty">No student files yet.</p>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="lp.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = v => (Math.round(v * 1e4) / 1e4).toLocaleString(undefined, { maximumFractionDigits: 4 });
+
+let KEY = null, ROWS = [], SORT = { col: 'student', dir: 1 };
+
+// Read one model file into a checked row
+function readModel(text, fname) {
+  // Canvas names files like "lastfirst_12345_67890_name.json": the first part is the student
+  const canvasName = /^[a-z]+_\d+_\d+_/i.test(fname) ? fname.split('_')[0] : '';
+  let j;
+  try { j = JSON.parse(text); } catch (e) { return { fname, student: canvasName, error: 'Not a JSON file' }; }
+  if (!Array.isArray(j.vars) || !Array.isArray(j.cons) || !j.sense) return { fname, student: canvasName, error: 'Not a modeler file' };
+  const model = { sense: j.sense, vars: j.vars, obj: j.obj || {}, cons: j.cons };
+  let r;
+  try { r = solveLP(model); } catch (e) { r = { status: 'error' }; }
+  return { fname, text, j, r, student: (j.student || '').trim() || canvasName || '(no name)', title: j.title || '', saved: j.saved || '' };
+}
+function check(row) {
+  if (!KEY || row.error) return '';
+  const k = KEY.r, r = row.r;
+  if (k.status !== r.status) return 'no';
+  if (k.status !== 'optimal') return 'yes';
+  const tol = 1e-4 * Math.max(1, Math.abs(k.value));
+  return Math.abs(k.value - r.value) <= tol ? 'yes' : 'no';
+}
+function flags() {
+  // same saved time in two files = one file submitted twice; same name inside = check by hand
+  const bySaved = {}, byName = {};
+  ROWS.forEach(r => {
+    if (r.error) return;
+    if (r.saved) (bySaved[r.saved] ||= []).push(r);
+    if (r.j?.student) (byName[r.j.student.trim().toLowerCase()] ||= []).push(r);
+  });
+  ROWS.forEach(r => r.flags = []);
+  Object.values(bySaved).filter(g => g.length > 1).forEach(g => g.forEach(r => r.flags.push(`Same saved time as ${g.filter(x => x !== r).map(x => x.fname).join(', ')}`)));
+  Object.values(byName).filter(g => g.length > 1).forEach(g => g.forEach(r => r.flags.push(`Same student name inside as ${g.filter(x => x !== r).map(x => x.fname).join(', ')}`)));
+}
+const planText = row => row.r?.status === 'optimal' ? row.j.vars.map(v => `${v.id} = ${num(row.r.x[v.id])}`).join(', ') : '';
+
+function draw() {
+  flags();
+  ROWS.forEach(r => r.match = check(r));
+  const key = (r, c) => c === 'value' ? (r.r?.value ?? -Infinity) : c === 'cons' ? (r.j?.cons.length ?? -1) : String(r[c] ?? r.r?.[c] ?? '');
+  const rows = [...ROWS].sort((a, b) => { const x = key(a, SORT.col), y = key(b, SORT.col); return (x > y ? 1 : x < y ? -1 : 0) * SORT.dir; });
+  const cols = [['student', 'Student'], ['fname', 'File'], ['title', 'Model'], ['status', 'Status'], ['value', 'Objective'], ['plan', 'Plan'], ['cons', 'Constraints'], ['match', 'Matches key'], ['', '']];
+  $('tbl').innerHTML = `<thead><tr>${cols.map(([c, t]) => c && c !== 'plan' ? `<th data-c="${c}" aria-sort="none">${t}</th>` : `<th>${t}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => r.error
+    ? `<tr><td>${esc(r.student || '')}</td><td>${esc(r.fname)}</td><td colspan="6" class="no">${esc(r.error)}</td><td></td></tr>`
+    : `<tr><td>${esc(r.student)}${r.flags.map(f => `<span class="flag">${esc(f)}</span>`).join('')}</td><td>${esc(r.fname)}</td><td>${esc(r.title)}</td><td>${esc(r.r.status)}</td><td class="n">${r.r.status === 'optimal' ? num(r.r.value) : ''}</td><td>${esc(planText(r))}</td><td class="n">${r.j.cons.length}</td><td>${r.match === 'yes' ? '<span class="ok">Yes</span>' : r.match === 'no' ? '<span class="no">No</span>' : '—'}</td><td><button type="button" data-open="${ROWS.indexOf(r)}">Open</button></td></tr>`).join('')}</tbody>`;
+  $('empty').hidden = ROWS.length > 0;
+  const good = ROWS.filter(r => !r.error), yes = good.filter(r => r.match === 'yes').length;
+  $('sum').innerHTML = ROWS.length ? `<div><b>${ROWS.length}</b>files</div>${KEY ? `<div><b>${yes}</b>match the key</div><div><b>${good.length - yes}</b>don't match</div>` : '<div><b>—</b>add a key to check answers</div>'}<div><b>${ROWS.length - good.length}</b>couldn't be read</div><div><b>${ROWS.filter(r => r.flags?.length).length}</b>flagged</div>` : '';
+  $('gKey').textContent = KEY ? `${KEY.fname}: ${KEY.r.status === 'optimal' ? `${KEY.j.objName || 'objective'} ${num(KEY.r.value)}` : KEY.r.status}` : '';
+  $('gSub').textContent = ROWS.length ? `${ROWS.length} file${ROWS.length > 1 ? 's' : ''} loaded` : '';
+}
+
+$('tbl').addEventListener('click', e => {
+  const th = e.target.closest('th[data-c]');
+  if (th) { const c = th.dataset.c; SORT = { col: c, dir: SORT.col === c ? -SORT.dir : 1 }; draw(); return; }
+  const b = e.target.closest('[data-open]');
+  if (b) {
+    const r = ROWS[+b.dataset.open];
+    try { localStorage.setItem('optModeler-open', JSON.stringify({ text: r.text, name: r.fname })); } catch (err) {}
+    window.open('./', '_blank');
+  }
+});
+
+async function addFiles(files, toKey) {
+  for (const f of files) {
+    if (/\.zip$/i.test(f.name)) {
+      if (!window.JSZip) { ROWS.push({ fname: f.name, error: 'Zip reader did not load; unzip and drop the .json files instead' }); continue; }
+      const zip = await JSZip.loadAsync(f);
+      const entries = Object.values(zip.files).filter(z => !z.dir && /\.json$/i.test(z.name) && !/__MACOSX/.test(z.name));
+      for (const z of entries) ROWS.push(readModel(await z.async('string'), z.name.split('/').pop()));
+    } else {
+      const row = readModel(await f.text(), f.name);
+      if (toKey) { if (!row.error) KEY = row; else alertRow(row); } else ROWS.push(row);
+    }
+  }
+  draw();
+}
+const alertRow = row => { $('gKey').textContent = `${row.fname}: ${row.error}`; };
+
+[['dKey', 'fKey', true], ['dSub', 'fSub', false]].forEach(([d, f, k]) => {
+  $(f).onchange = e => { addFiles([...e.target.files], k); e.target.value = ''; };
+  $(d).addEventListener('dragover', e => { e.preventDefault(); $(d).classList.add('on'); });
+  $(d).addEventListener('dragleave', () => $(d).classList.remove('on'));
+  $(d).addEventListener('drop', e => { e.preventDefault(); $(d).classList.remove('on'); addFiles([...e.dataTransfer.files], k); });
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => e.preventDefault());
+
+$('clear').onclick = () => { KEY = null; ROWS = []; draw(); };
+$('csv').onclick = () => {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Student', 'File', 'Model', 'Status', 'Objective', 'Plan', 'Constraints', 'Matches key', 'Flags'].map(q).join(',')]
+    .concat(ROWS.map(r => [r.student, r.fname, r.title, r.error || r.r.status, r.r?.status === 'optimal' ? r.r.value : '', planText(r), r.j?.cons.length ?? '', r.match, (r.flags || []).join('; ')].map(q).join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+  a.download = 'model-grades.csv'; document.body.appendChild(a); a.click(); a.remove();
+};
+addEventListener('claude:export', e => e.detail.setRows('#tbl', ROWS.map(r => ({ Student: r.student, File: r.fname, Status: r.error || r.r.status, Objective: r.r?.value ?? '', Plan: planText(r), 'Matches key': r.match }))));
+draw();
+}
+</script>
+</body>
+</html>
