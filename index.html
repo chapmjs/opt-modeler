@@ -114,7 +114,7 @@ main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);min-height:c
   <div id="pAlg">
     <label for="alg" class="sr">Model in algebra</label>
     <textarea id="alg" spellcheck="false" placeholder="max: Profit = 40x1 + 30x2&#10;Labor: 2x1 + x2 <= 100&#10;Material: x1 + 2x2 <= 80"></textarea>
-    <p class="hint">First line: <b>max</b> or <b>min</b>, then the objective. Then one constraint per line, with an optional name and a colon: <code>Labor: 2x1 + x2 &lt;= 100</code>. Use &lt;=, &gt;= or =. Every variable is assumed to be 0 or more.</p>
+    <p class="hint">First line: <b>max</b> or <b>min</b>, then the objective. Then one constraint per line, with an optional name and a colon: <code>Labor: 2x1 + x2 &lt;= 100</code>. Use &lt;=, &gt;= or =. Every variable is assumed to be 0 or more. Add a comment with <code>#</code>, on its own line or after a constraint: <code>Labor: 2x1 + x2 &lt;= 100  # 100 hours a week</code>.</p>
     <ul class="errs" id="algErr"></ul>
   </div>
 
@@ -228,10 +228,14 @@ function exprText(coefs, ids) {
   });
   return s || '0';
 }
+// Comments: a line starting with # (or //) is a note on the line below it; text after # on a line is a note on that line.
+const noteLines = n => n ? n.split('\n').map(t => '# ' + t) : [];
+const tail = t => t ? '   # ' + t : '';
 function toAlgebra(m) {
   const ids = m.vars.map(v => v.id);
-  const lines = [`${m.sense}: ${m.objName ? m.objName + ' = ' : ''}${exprText(m.obj, ids)}`];
-  m.cons.forEach(c => lines.push(`${c.name ? c.name + ': ' : ''}${exprText(c.coefs, ids)} ${c.sign} ${fmt(c.rhs)}`));
+  const lines = [...noteLines(m.objNote), `${m.sense}: ${m.objName ? m.objName + ' = ' : ''}${exprText(m.obj, ids)}${tail(m.objTail)}`];
+  m.cons.forEach(c => lines.push(...noteLines(c.note), `${c.name ? c.name + ': ' : ''}${exprText(c.coefs, ids)} ${c.sign} ${fmt(c.rhs)}${tail(c.tail)}`));
+  lines.push(...noteLines(m.endNote));
   return lines.join('\n');
 }
 function parseExpr(str, line) {
@@ -256,9 +260,12 @@ function fromAlgebra(text, prev) {
   const errs = [], m = { title: prev?.title || 'My model', sense: '', objName: '', vars: [], obj: {}, cons: [] };
   const order = [], seen = new Set();
   const note = cf => Object.keys(cf).forEach(id => { if (!seen.has(id)) { seen.add(id); order.push(id); } });
+  let pending = [];
+  const take = () => { const n = pending.join('\n'); pending = []; return n || undefined; };
   text.split('\n').forEach((raw, i) => {
-    const line = i + 1, L = raw.replace(/#.*/, '').trim();
-    if (!L) return;
+    const line = i + 1, cm = raw.match(/(#|\/\/)\s?(.*)$/), L = (cm ? raw.slice(0, cm.index) : raw).trim();
+    const tl = cm ? cm[2].trimEnd() : '';
+    if (!L) { if (cm) pending.push(tl); return; }
     try {
       const o = L.match(/^(max(?:imize)?|min(?:imize)?)\b\s*:?\s*(.*)$/i);
       if (o) {
@@ -268,7 +275,7 @@ function fromAlgebra(text, prev) {
         if (nm && /[A-Za-z]/.test(nm[1]) && /[A-Za-z]/.test(nm[2])) { m.objName = nm[1].trim(); body = nm[2]; }
         const e = parseExpr(body, line);
         if (e.k) throw `Line ${line}: the objective should have no constant term.`;
-        m.obj = e.coefs; note(e.coefs); return;
+        m.obj = e.coefs; note(e.coefs); m.objNote = take(); if (tl) m.objTail = tl; return;
       }
       if (/^[A-Za-z_][\w\s,]*>=\s*0$/.test(L) && L.includes(',')) return; // "A, B >= 0"
       let name = '', body = L;
@@ -285,9 +292,12 @@ function fromAlgebra(text, prev) {
       if (!Object.keys(coefs).length) throw `Line ${line}: this constraint has no decision variables.`;
       if (Object.keys(coefs).length === 1 && sign === '>=' && R1.k - L1.k === 0) return; // "A >= 0"
       note(coefs);
-      m.cons.push({ name: name || `Constraint ${m.cons.length + 1}`, coefs, sign, rhs: R1.k - L1.k });
+      const c = { name: name || `Constraint ${m.cons.length + 1}`, coefs, sign, rhs: R1.k - L1.k };
+      const n = take(); if (n) c.note = n; if (tl) c.tail = tl;
+      m.cons.push(c);
     } catch (e) { errs.push(String(e)); }
   });
+  if (pending.length) m.endNote = take();
   if (!m.sense && !errs.length) errs.push('Start with an objective line, for example: max: Profit = 40x1 + 30x2');
   const descs = Object.fromEntries((prev?.vars || []).map(v => [v.id, v.desc]));
   m.vars = order.map(id => ({ id, desc: descs[id] || '' }));
@@ -541,7 +551,8 @@ const modelFile = () => {
   if (S.mode === 'alg') { const r = fromAlgebra($('alg').value, S.model); if (!r.errs.length) S.model = r.m; }
   R = solveLP(S.model);
   return { format: 'opt-modeler/1', result: R.status === 'optimal' ? { status: R.status, value: R.value } : { status: R.status }, saved: new Date().toString(), student: S.student || '', title: S.model.title, formulation: S.f, kind: S.kind,
-    sense: S.model.sense, objName: S.model.objName, vars: S.model.vars, obj: S.model.obj, cons: S.model.cons };
+    sense: S.model.sense, objName: S.model.objName, vars: S.model.vars, obj: S.model.obj, cons: S.model.cons,
+    ...(S.model.objNote ? { objNote: S.model.objNote } : {}), ...(S.model.objTail ? { objTail: S.model.objTail } : {}), ...(S.model.endNote ? { endNote: S.model.endNote } : {}) };
 };
 $('exp').onclick = async () => {
   if (!S.model.vars.length) { say('Nothing to export yet.'); return; }
@@ -563,7 +574,9 @@ function importText(txt, fname, opts = {}) {
   try { j = JSON.parse(txt); } catch (e) { say(`${fname} isn't a model file.`); return; }
   if (!Array.isArray(j.vars) || !Array.isArray(j.cons) || !j.sense) { say(`${fname} isn't a model file from this modeler.`); return; }
   const m = { title: j.title || '', sense: j.sense === 'min' ? 'min' : 'max', objName: j.objName || '', vars: j.vars.map(v => ({ id: String(v.id), desc: v.desc || '' })),
-    obj: j.obj || {}, cons: j.cons.map(c => ({ name: String(c.name || ''), coefs: c.coefs || {}, sign: ['<=', '>=', '='].includes(c.sign) ? c.sign : '<=', rhs: +c.rhs || 0 })) };
+    obj: j.obj || {}, objNote: j.objNote || undefined, objTail: j.objTail || undefined, endNote: j.endNote || undefined,
+    cons: j.cons.map(c => ({ name: String(c.name || ''), coefs: c.coefs || {}, sign: ['<=', '>=', '='].includes(c.sign) ? c.sign : '<=', rhs: +c.rhs || 0,
+      ...(c.note ? { note: String(c.note) } : {}), ...(c.tail ? { tail: String(c.tail) } : {}) })) };
   if (j.student && opts.keepStudent) { S.student = j.student; $('sName').value = j.student; }
   S.mode = 'alg';
   loadModel(m, Array.isArray(j.formulation) ? j.formulation : ['', '', ''], j.kind || '');

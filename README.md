@@ -18,6 +18,7 @@ No build step and no server: open the pages in any browser.
 ## How it works
 
 - **Build:** write the model as algebra (`max: Profit = 40x1 + 30x2`, then one constraint per line) or fill in a table with dropdowns for max/min and ≤ / ≥ / =. The two views stay in sync.
+- **Comments:** start a line with `#` (or `//`) to add a note above the next line, or add `# note` at the end of a line. Comments are kept when you switch to the table and back, and they are saved in exported files and in TBL Studio submissions.
 - **Solve:** a two-phase simplex method in JavaScript, run in the browser. All variables are 0 or more.
 - **Views:** results with slack and binding constraints, a graph for two-variable models, a spreadsheet layout, a text report and an optional read-only code view.
 - **Saving:** models save in the browser's local storage. **Export** saves a model as a `.json` file (with the model name and student name inside), and **Import** opens one again.
