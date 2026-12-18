@@ -37,6 +37,12 @@ header p{margin:6px 0 0;color:var(--soft)}
     <p>Prototype · linear programs</p>
   </div>
   <div class="bar">
+    <label for="ex" class="sr">Open an example</label>
+    <select id="ex">
+      <option value="">Open an example…</option>
+      <option value="cedar">Cedar Ridge Furniture (maximize profit)</option>
+      <option value="summit">Summit Outdoor ads (minimize cost)</option>
+    </select>
     <button id="blank" type="button">Start a new model</button>
   </div>
 </header>
@@ -243,6 +249,19 @@ function solveLP(model) {
   });
   return { status: 'optimal', x, value, cons };
 }
+
+// ---------- Examples ----------
+const C = (name, coefs, sign, rhs) => ({ name, coefs, sign, rhs });
+const EX = {
+  cedar: { title: 'Cedar Ridge Furniture', kind: 'Resource allocation',
+    f: ['How many tables and bookcases to build each week', 'Hours available in the cutting, finishing and assembly shops', 'Total weekly profit'],
+    sense: 'max', objName: 'Profit', vars: [{ id: 'T', desc: 'Tables per week' }, { id: 'B', desc: 'Bookcases per week' }], obj: { T: 200, B: 350 },
+    cons: [C('Cutting shop', { T: 1 }, '<=', 6), C('Finishing shop', { B: 2 }, '<=', 16), C('Assembly shop', { T: 2, B: 3 }, '<=', 30)] },
+  summit: { title: 'Summit Outdoor ads', kind: 'Cost-benefit',
+    f: ['How many social media and radio ad units to buy', 'Minimum sales increases (%) for tents, boots and rain jackets', 'Total ad cost ($000)'],
+    sense: 'min', objName: 'Cost', vars: [{ id: 'S', desc: 'Social media ad units' }, { id: 'R', desc: 'Radio ad units' }], obj: { S: 2, R: 3 },
+    cons: [C('Tents', { R: 1 }, '>=', 3), C('Boots', { S: 3, R: 4 }, '>=', 24), C('Rain jackets', { S: -1, R: 3 }, '>=', 4)] },
+};
 
 // ---------- State ----------
 let S = { model: null, mode: 'alg', alg: '', f: ['', '', ''], kind: '', view: 'res' };
@@ -582,6 +601,7 @@ function loadModel(m, f, kind) {
   S.alg = toAlgebra(S.model);
   setMode(S.mode); update();
 }
+$('ex').onchange = e => { const x = EX[e.target.value]; if (x) { S.mode = 'alg'; loadModel(x, x.f, x.kind); } e.target.value = ''; };
 $('blank').onclick = () => { S.mode = 'alg'; S.view = 'res'; loadModel(blankModel(), ['', '', ''], ''); $('alg').value = ''; S.alg = ''; $('algErr').innerHTML = ''; save(); $('alg').focus(); };
 
 function start(d) {
