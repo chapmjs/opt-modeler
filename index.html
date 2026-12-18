@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optimization modeler</title>
+<meta name="claude:search" content="A browser tool for building linear optimization models without code. You write the model as algebra or fill in a table of decisions, objective and constraints; it solves the model, graphs two-variable models and writes a plain-text report. Clean white workspace with a large exact graph, like a lightweight Excel Solver or LINDO.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#f2f2ef);--soft:light-dark(#5b5b57,#b3b3ad);--plane:light-dark(#d8d8d4,#2c2c2a);--line:light-dark(#bdbdb8,#454542);--hi:#ffe600;--hiInk:#111111;--data:light-dark(#dfeefa,#1f3445);--chg:light-dark(#fff6a8,#4a4416);--objc:light-dark(#ffd9a8,#4a3216);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);border-radius:0;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--hi);outline-offset:1px}
+select,input,textarea{font-size:16px;background:var(--bg);border:1.5px solid var(--line);border-radius:0;padding:8px 10px}
+h1{font-size:clamp(32px,4vw,44px);line-height:1.05;font-weight:500;margin:0}
+h2{font-size:20px;font-weight:700;margin:0 0 10px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding:24px max(4vw,16px) 16px;border-bottom:1.5px solid var(--ink)}
+header p{margin:6px 0 0;color:var(--soft)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar select{min-height:44px}
+</style>
+<header>
+  <div>
+    <h1>Optimization modeler</h1>
+    <p>Prototype · linear programs</p>
+  </div>
+  <div class="bar">
+    <button id="blank" type="button">Start a new model</button>
+  </div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);min-height:calc(100vh - 120px)}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.build{padding:20px max(3vw,16px) 32px;border-right:1.5px solid var(--ink)}
+@media(max-width:900px){.build{border-right:0;border-bottom:1.5px solid var(--ink)}}
+.form3{display:grid;gap:8px;margin-bottom:20px}
+.form3 label{font-size:14px;color:var(--soft);display:grid;gap:2px}
+.form3 textarea{min-height:44px;resize:vertical}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.tabs{display:flex;flex-wrap:wrap;gap:0;margin:8px 0 12px}
+.tabs button{border-width:1.5px;margin-right:-1.5px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+#alg{width:100%;min-height:240px;font:15px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+.hint{font-size:14px;color:var(--soft);margin:6px 0}
+.errs{color:var(--bad);font-size:14px;margin:6px 0;padding:0;list-style:none}
+.grid table{border-collapse:collapse;font-size:15px}
+.grid td,.grid th{padding:4px;border-bottom:1px solid var(--line);text-align:left;font-weight:500}
+.grid input{width:84px;padding:6px}
+.grid input.nm{width:120px}
+.grid select{padding:6px}
+.grid .x{min-height:36px;padding:0 10px;border-color:var(--line)}
+.adds{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+<main>
+<section class="build" aria-label="Build the model">
+  <h2>1. Formulate in words</h2>
+  <div class="form3">
+    <label>What are the decisions?<textarea id="fDec" rows="1"></textarea></label>
+    <label>What are the constraints?<textarea id="fCon" rows="1"></textarea></label>
+    <div class="row2">
+      <label>What is the measure of performance?<textarea id="fMea" rows="1"></textarea></label>
+      <label>Kind of model
+        <select id="kind">
+          <option value="">Choose…</option>
+          <option>Resource allocation</option>
+          <option>Cost-benefit</option>
+          <option>Mixed</option>
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <h2>2. Build the model</h2>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tAlg" aria-selected="true">Write algebra</button>
+    <button type="button" role="tab" id="tTab" aria-selected="false">Fill in a table</button>
+  </div>
+
+  <div id="pAlg">
+    <label for="alg" class="sr">Model in algebra</label>
+    <textarea id="alg" spellcheck="false" placeholder="max: Profit = 40x1 + 30x2&#10;Labor: 2x1 + x2 <= 100&#10;Material: x1 + 2x2 <= 80"></textarea>
+    <p class="hint">First line: <b>max</b> or <b>min</b>, then the objective. Then one constraint per line, with an optional name and a colon: <code>Labor: 2x1 + x2 &lt;= 100</code>. Use &lt;=, &gt;= or =. Every variable is assumed to be 0 or more.</p>
+    <ul class="errs" id="algErr"></ul>
+  </div>
+
+  <div id="pTab" hidden>
+    <div class="grid scroll"><table id="tbl"></table></div>
+    <div class="adds">
+      <button type="button" id="addV">Add decision variable</button>
+      <button type="button" id="addC">Add constraint</button>
+    </div>
+  </div>
+</section>
+
+<style>
+.out{padding:20px max(3vw,16px) 32px}
+.status{background:var(--hi);color:var(--hiInk);padding:16px 18px;margin-bottom:16px}
+.status.bad{background:var(--plane);color:var(--ink)}
+.status b{font-size:28px;line-height:1.1;display:block;font-weight:500}
+.status span{font-size:15px}
+.rt table{border-collapse:collapse;width:100%;font-size:15px;margin-bottom:16px}
+.rt th,.rt td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}
+.rt th:first-child,.rt td:first-child{text-align:left}
+.rt th{font-weight:500;color:var(--soft)}
+.tag{display:inline-block;padding:0 8px;font-size:13px;background:var(--ink);color:var(--bg)}
+.note{background:var(--plane);padding:12px 14px;font-size:15px;margin:0 0 16px}
+#graph{width:100%;display:block;aspect-ratio:1/1;max-height:620px}
+.ss table{border-collapse:collapse;font-size:14px}
+.ss td{border:1px solid var(--line);padding:5px 9px;text-align:right;white-space:nowrap}
+.ss td.l{text-align:left;border-color:transparent}
+.ss .d{background:var(--data)}.ss .c{background:var(--chg)}.ss .o{background:var(--objc);font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--soft);margin-top:8px}
+.legend i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:5px}
+pre{background:var(--plane);padding:14px;font-size:14px;line-height:1.5;margin:0 0 10px}
+#rep{white-space:pre-wrap;background:var(--plane);padding:16px;font-size:15px;margin:0 0 10px}
+</style>
+<section class="out" aria-label="Results">
+  <div id="stat"></div>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-v="res" aria-selected="true">Results</button>
+    <button type="button" role="tab" data-v="gr" aria-selected="false">Graph</button>
+    <button type="button" role="tab" data-v="ss" aria-selected="false">Spreadsheet</button>
+    <button type="button" role="tab" data-v="rp" aria-selected="false">Report</button>
+    <button type="button" role="tab" data-v="cd" aria-selected="false">Code</button>
+  </div>
+  <div id="v-res" class="rt"></div>
+  <div id="v-gr" hidden>
+    <svg id="graph" role="img" aria-label="Graph of the model"></svg>
+    <div class="legend" id="leg"></div>
+  </div>
+  <div id="v-ss" class="ss" hidden>
+    <div class="scroll" id="sst"></div>
+    <div class="legend"><span><i style="background:var(--data)"></i>Data cells</span><span><i style="background:var(--chg)"></i>Changing cells</span><span><i style="background:var(--objc)"></i>Objective cell</span><span>Output cells use SUMPRODUCT</span></div>
+  </div>
+  <div id="v-rp" hidden>
+    <div id="rep"></div>
+    <button type="button" id="cpRep">Copy report</button>
+  </div>
+  <div id="v-cd" hidden>
+    <p class="hint">Optional: the same model as JavaScript. Nobody needs to edit this.</p>
+    <pre class="scroll"><code id="code"></code></pre>
+    <button type="button" id="cpJson">Copy model as JSON</button>
+    <details style="margin-top:14px"><summary>Paste a model (JSON)</summary>
+      <textarea id="paste" rows="6" style="width:100%;margin-top:8px" placeholder="Paste JSON copied from this page"></textarea>
+      <button type="button" id="load" style="margin-top:8px">Open this model</button>
+    </details>
+  </div>
+</section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- Solver: two-phase simplex, variables >= 0 ----------
+function solveLP(model) {
+  const EPS = 1e-9;
+  const ids = model.vars.map(v => v.id), n = ids.length;
+  if (!n || !model.cons.length) return { status: 'empty' };
+  const rows = model.cons.map(c => {
+    let a = ids.map(id => +(c.coefs[id] || 0)), b = +c.rhs, s = c.sign;
+    if (b < 0) { a = a.map(x => -x); b = -b; s = s === '<=' ? '>=' : s === '>=' ? '<=' : '='; }
+    return { a, b, s };
+  });
+  const m = rows.length;
+  const nS = rows.filter(r => r.s !== '=').length, nA = rows.filter(r => r.s !== '<=').length;
+  const N = n + nS + nA, T = [], basis = [], art = [];
+  let si = n, ai = n + nS;
+  rows.forEach(r => {
+    const row = new Array(N + 1).fill(0);
+    r.a.forEach((x, j) => row[j] = x);
+    if (r.s === '<=') { row[si] = 1; basis.push(si); si++; }
+    else if (r.s === '>=') { row[si] = -1; si++; row[ai] = 1; art.push(ai); basis.push(ai); ai++; }
+    else { row[ai] = 1; art.push(ai); basis.push(ai); ai++; }
+    row[N] = r.b; T.push(row);
+  });
+  const pivot = (r, c) => {
+    const p = T[r][c];
+    for (let j = 0; j <= N; j++) T[r][j] /= p;
+    for (let i = 0; i < m; i++) if (i !== r && Math.abs(T[i][c]) > EPS) {
+      const f = T[i][c]; for (let j = 0; j <= N; j++) T[i][j] -= f * T[r][j];
+    }
+    basis[r] = c;
+  };
+  const run = (cost, ok) => {
+    for (let it = 0; it < 5000; it++) {
+      let e = -1;
+      for (let j = 0; j < N; j++) {
+        if (!ok[j] || basis.includes(j)) continue;
+        let rc = cost[j];
+        for (let i = 0; i < m; i++) rc -= cost[basis[i]] * T[i][j];
+        if (rc > EPS) { e = j; break; }
+      }
+      if (e < 0) return 'optimal';
+      let l = -1, best = Infinity;
+      for (let i = 0; i < m; i++) if (T[i][e] > EPS) {
+        const q = T[i][N] / T[i][e];
+        if (q < best - EPS || (Math.abs(q - best) <= EPS && basis[i] < basis[l])) { best = q; l = i; }
+      }
+      if (l < 0) return 'unbounded';
+      pivot(l, e);
+    }
+    return 'iteration limit';
+  };
+  const all = new Array(N).fill(true);
+  if (nA) {
+    const c1 = new Array(N).fill(0); art.forEach(j => c1[j] = -1);
+    run(c1, all);
+    const inf = basis.reduce((s, j, i) => s + (art.includes(j) ? T[i][N] : 0), 0);
+    if (inf > 1e-7) return { status: 'infeasible' };
+    for (let i = 0; i < m; i++) if (art.includes(basis[i]))
+      for (let j = 0; j < n + nS; j++) if (Math.abs(T[i][j]) > EPS) { pivot(i, j); break; }
+  }
+  const ok = all.map((_, j) => !art.includes(j));
+  const c2 = new Array(N).fill(0), sg = model.sense === 'min' ? -1 : 1;
+  ids.forEach((id, j) => c2[j] = sg * +(model.obj[id] || 0));
+  const st = run(c2, ok);
+  if (st !== 'optimal') return { status: st };
+  const x = {}; ids.forEach(id => x[id] = 0);
+  basis.forEach((j, i) => { if (j < n) x[ids[j]] = T[i][N]; });
+  ids.forEach(id => { if (Math.abs(x[id]) < 1e-10) x[id] = 0; });
+  const value = ids.reduce((s, id) => s + (+(model.obj[id] || 0)) * x[id], 0);
+  const cons = model.cons.map(c => {
+    const use = ids.reduce((s, id) => s + (+(c.coefs[id] || 0)) * x[id], 0);
+    let slack = c.sign === '<=' ? c.rhs - use : c.sign === '>=' ? use - c.rhs : 0;
+    if (Math.abs(slack) < 1e-7) slack = 0;
+    return { use, slack, binding: slack === 0 };
+  });
+  return { status: 'optimal', x, value, cons };
+}
+
+// ---------- State ----------
+let S = { model: null, mode: 'alg', alg: '', f: ['', '', ''], kind: '', view: 'res' };
+const blankModel = () => ({ title: 'New model', sense: 'max', objName: '', vars: [], obj: {}, cons: [] });
+const save = () => { try { localStorage.setItem('optModeler-v1', JSON.stringify(S)); } catch (e) {} };
+
+// ---------- Algebra <-> model ----------
+const fmt = v => { const r = Math.round(v * 1e6) / 1e6; return String(r); };
+function exprText(coefs, ids) {
+  let s = '';
+  ids.forEach(id => {
+    const c = +(coefs[id] || 0); if (!c) return;
+    const a = Math.abs(c), sign = c < 0 ? (s ? ' - ' : '-') : (s ? ' + ' : '');
+    s += sign + (a === 1 ? '' : fmt(a) + ' ') + id;
+  });
+  return s || '0';
+}
+function toAlgebra(m) {
+  const ids = m.vars.map(v => v.id);
+  const lines = [`${m.sense}: ${m.objName ? m.objName + ' = ' : ''}${exprText(m.obj, ids)}`];
+  m.cons.forEach(c => lines.push(`${c.name ? c.name + ': ' : ''}${exprText(c.coefs, ids)} ${c.sign} ${fmt(c.rhs)}`));
+  return lines.join('\n');
+}
+function parseExpr(str, line) {
+  const out = {}; let k = 0;
+  const s = str.replace(/\$/g, '').replace(/\s+/g, '');
+  if (!s) return { coefs: out, k };
+  if (/\d,\d/.test(s)) throw `Line ${line}: write numbers without commas (1000, not 1,000).`;
+  const re = /([+-]?)(\d*\.?\d+(?:e[+-]?\d+)?)?\*?([A-Za-z_][A-Za-z0-9_]*)?/gy;
+  let pos = 0;
+  while (pos < s.length) {
+    re.lastIndex = pos;
+    const t = re.exec(s);
+    if (!t || t[0] === '' || (!t[2] && !t[3])) throw `Line ${line}: I can't read "${str.trim()}" near "${s.slice(pos, pos + 8)}".`;
+    if (pos > 0 && !t[1]) throw `Line ${line}: put + or - between terms near "${s.slice(pos, pos + 8)}".`;
+    const sg = t[1] === '-' ? -1 : 1, num = t[2] !== undefined ? +t[2] : 1;
+    if (t[3]) out[t[3]] = (out[t[3]] || 0) + sg * num; else k += sg * num;
+    pos = re.lastIndex;
+  }
+  return { coefs: out, k };
+}
+function fromAlgebra(text, prev) {
+  const errs = [], m = { title: prev?.title || 'My model', sense: '', objName: '', vars: [], obj: {}, cons: [] };
+  const order = [], seen = new Set();
+  const note = cf => Object.keys(cf).forEach(id => { if (!seen.has(id)) { seen.add(id); order.push(id); } });
+  text.split('\n').forEach((raw, i) => {
+    const line = i + 1, L = raw.replace(/#.*/, '').trim();
+    if (!L) return;
+    try {
+      const o = L.match(/^(max(?:imize)?|min(?:imize)?)\b\s*:?\s*(.*)$/i);
+      if (o) {
+        if (m.sense) throw `Line ${line}: only one objective line is allowed.`;
+        m.sense = o[1].toLowerCase().startsWith('max') ? 'max' : 'min';
+        let body = o[2], nm = body.match(/^([^=<>]+?)\s*=\s*(.*)$/);
+        if (nm && /[A-Za-z]/.test(nm[1]) && /[A-Za-z]/.test(nm[2])) { m.objName = nm[1].trim(); body = nm[2]; }
+        const e = parseExpr(body, line);
+        if (e.k) throw `Line ${line}: the objective should have no constant term.`;
+        m.obj = e.coefs; note(e.coefs); return;
+      }
+      if (/^[A-Za-z_][\w\s,]*>=\s*0$/.test(L) && L.includes(',')) return; // "A, B >= 0"
+      let name = '', body = L;
+      const nm = L.match(/^([^:<>=≤≥]+):\s*(.*)$/);
+      if (nm) { name = nm[1].trim(); body = nm[2]; }
+      body = body.replace(/≤/g, '<=').replace(/≥/g, '>=');
+      const parts = body.split(/(<=|>=|=<|=>|=|<|>)/);
+      if (parts.length !== 3) throw `Line ${line}: a constraint needs exactly one <=, >= or =.`;
+      const sign = { '<=': '<=', '=<': '<=', '<': '<=', '>=': '>=', '=>': '>=', '>': '>=', '=': '=' }[parts[1]];
+      const L1 = parseExpr(parts[0], line), R1 = parseExpr(parts[2], line);
+      const coefs = { ...L1.coefs };
+      Object.entries(R1.coefs).forEach(([id, c]) => coefs[id] = (coefs[id] || 0) - c);
+      Object.keys(coefs).forEach(id => { if (Math.abs(coefs[id]) < 1e-12) delete coefs[id]; });
+      if (!Object.keys(coefs).length) throw `Line ${line}: this constraint has no decision variables.`;
+      if (Object.keys(coefs).length === 1 && sign === '>=' && R1.k - L1.k === 0) return; // "A >= 0"
+      note(coefs);
+      m.cons.push({ name: name || `Constraint ${m.cons.length + 1}`, coefs, sign, rhs: R1.k - L1.k });
+    } catch (e) { errs.push(String(e)); }
+  });
+  if (!m.sense && !errs.length) errs.push('Start with an objective line, for example: max: Profit = 40x1 + 30x2');
+  const descs = Object.fromEntries((prev?.vars || []).map(v => [v.id, v.desc]));
+  m.vars = order.map(id => ({ id, desc: descs[id] || '' }));
+  return { m, errs };
+}
+
+// ---------- Rendering helpers ----------
+const nice = v => {
+  if (!isFinite(v)) return '—';
+  const r = Math.round(v * 1e4) / 1e4;
+  for (let d = 2; d <= 12; d++) { const q = Math.round(v * d); if (Math.abs(v * d - q) < 1e-7 && q % d && Math.abs(v) < 1e5) {
+    const w = Math.trunc(q / d), rem = Math.abs(q % d);
+    return (Math.abs(r - Math.round(r)) > 1e-9 ? r.toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(r)) + ` (${w ? w + ' ' : (v < 0 ? '-' : '')}${rem}/${d})`; } }
+  return r.toLocaleString(undefined, { maximumFractionDigits: 4 });
+};
+const num = v => (Math.round(v * 1e4) / 1e4).toLocaleString(undefined, { maximumFractionDigits: 4 });
+
+// ---------- Table editor ----------
+function drawTable() {
+  const m = S.model, ids = m.vars.map(v => v.id);
+  const varHead = m.vars.map((v, j) => `<th><input class="nm" aria-label="Variable ${j + 1} name" data-vid="${j}" value="${esc(v.id)}"><br><input class="nm" aria-label="What ${esc(v.id)} means" data-vdesc="${j}" placeholder="meaning" value="${esc(v.desc || '')}"><br><button type="button" class="x" data-delv="${j}" aria-label="Remove variable ${esc(v.id)}">Remove</button></th>`).join('');
+  const objRow = `<tr><td><select id="sense" aria-label="Maximize or minimize"><option value="max"${m.sense === 'max' ? ' selected' : ''}>Maximize</option><option value="min"${m.sense === 'min' ? ' selected' : ''}>Minimize</option></select><br><input class="nm" id="objName" aria-label="Objective name" placeholder="objective name" value="${esc(m.objName || '')}"></td>${ids.map(id => `<td><input type="number" step="any" data-obj="${esc(id)}" aria-label="Objective coefficient for ${esc(id)}" value="${m.obj[id] ?? ''}"></td>`).join('')}<td></td><td></td><td></td></tr>`;
+  const conRows = m.cons.map((c, i) => `<tr><td><input class="nm" data-cname="${i}" aria-label="Constraint ${i + 1} name" value="${esc(c.name)}"></td>${ids.map(id => `<td><input type="number" step="any" data-c="${i}" data-id="${esc(id)}" aria-label="${esc(c.name)} coefficient for ${esc(id)}" value="${c.coefs[id] ?? ''}"></td>`).join('')}<td><select data-sign="${i}" aria-label="${esc(c.name)} sign">${['<=', '>=', '='].map(s => `<option${c.sign === s ? ' selected' : ''}>${s}</option>`).join('')}</select></td><td><input type="number" step="any" data-rhs="${i}" aria-label="${esc(c.name)} right-hand side" value="${c.rhs}"></td><td><button type="button" class="x" data-delc="${i}" aria-label="Remove ${esc(c.name)}">Remove</button></td></tr>`).join('');
+  $('tbl').innerHTML = `<thead><tr><th>Decisions</th>${varHead}<th>Sign</th><th>Limit</th><th></th></tr></thead><tbody>${objRow}${conRows}</tbody>`;
+}
+$('tbl').addEventListener('change', e => {
+  const t = e.target, m = S.model, d = t.dataset;
+  if (d.vid !== undefined) {
+    const v = m.vars[+d.vid], old = v.id, nw = t.value.trim().replace(/[^A-Za-z0-9_]/g, '');
+    if (!/^[A-Za-z_]/.test(nw) || m.vars.some(x => x.id === nw && x !== v)) { t.value = old; return; }
+    v.id = nw;
+    const mv = o => { if (old in o) { o[nw] = o[old]; delete o[old]; } };
+    mv(m.obj); m.cons.forEach(c => mv(c.coefs));
+  }
+  else if (d.vdesc !== undefined) m.vars[+d.vdesc].desc = t.value;
+  else if (t.id === 'sense') m.sense = t.value;
+  else if (t.id === 'objName') m.objName = t.value;
+  else if (d.obj !== undefined) { if (t.value === '') delete m.obj[d.obj]; else m.obj[d.obj] = +t.value; }
+  else if (d.cname !== undefined) m.cons[+d.cname].name = t.value;
+  else if (d.c !== undefined) { const c = m.cons[+d.c]; if (t.value === '') delete c.coefs[d.id]; else c.coefs[d.id] = +t.value; }
+  else if (d.sign !== undefined) m.cons[+d.sign].sign = t.value;
+  else if (d.rhs !== undefined) m.cons[+d.rhs].rhs = +t.value || 0;
+  S.alg = toAlgebra(m);
+  if (d.vid !== undefined) drawTable();
+  update();
+});
+$('tbl').addEventListener('click', e => {
+  const d = e.target.dataset, m = S.model;
+  if (d.delc !== undefined) { m.cons.splice(+d.delc, 1); }
+  else if (d.delv !== undefined) { const id = m.vars[+d.delv].id; m.vars.splice(+d.delv, 1); delete m.obj[id]; m.cons.forEach(c => delete c.coefs[id]); }
+  else return;
+  S.alg = toAlgebra(m); drawTable(); update();
+});
+$('addV').onclick = () => { const m = S.model; let k = m.vars.length + 1; while (m.vars.some(v => v.id === 'x' + k)) k++; m.vars.push({ id: 'x' + k, desc: '' }); S.alg = toAlgebra(m); drawTable(); update(); };
+$('addC').onclick = () => { const m = S.model; m.cons.push({ name: `Constraint ${m.cons.length + 1}`, coefs: {}, sign: '<=', rhs: 0 }); S.alg = toAlgebra(m); drawTable(); update(); };
+
+// ---------- Mode tabs ----------
+function setMode(mode) {
+  S.mode = mode;
+  $('tAlg').setAttribute('aria-selected', mode === 'alg'); $('tTab').setAttribute('aria-selected', mode === 'tab');
+  $('pAlg').hidden = mode !== 'alg'; $('pTab').hidden = mode !== 'tab';
+  if (mode === 'alg') { $('alg').value = S.alg; $('algErr').innerHTML = ''; }
+  else drawTable();
+  save();
+}
+$('tAlg').onclick = () => setMode('alg');
+$('tTab').onclick = () => {
+  const r = fromAlgebra($('alg').value, S.model);
+  if (r.errs.length) { $('algErr').innerHTML = r.errs.map(x => `<li>${esc(x)}</li>`).join('') + '<li>Fix these before switching to the table.</li>'; return; }
+  S.model = r.m; S.alg = $('alg').value; setMode('tab'); update();
+};
+let tmr;
+$('alg').addEventListener('input', () => {
+  clearTimeout(tmr);
+  tmr = setTimeout(() => {
+    S.alg = $('alg').value;
+    const r = fromAlgebra(S.alg, S.model);
+    $('algErr').innerHTML = r.errs.map(x => `<li>${esc(x)}</li>`).join('');
+    if (!r.errs.length) { S.model = r.m; update(); } else save();
+  }, 350);
+});
+
+// ---------- Formulation fields ----------
+['fDec', 'fCon', 'fMea'].forEach((id, i) => $(id).addEventListener('input', e => { S.f[i] = e.target.value; save(); drawReport(); }));
+$('kind').addEventListener('change', e => { S.kind = e.target.value; save(); drawReport(); });
+
+// ---------- Results ----------
+let R = null;
+function update() {
+  const m = S.model;
+  R = solveLP(m);
+  drawStatus(); drawResults(); drawGraph(); drawSheet(); drawReport(); drawCode(); save();
+}
+function planSentence() {
+  const m = S.model;
+  if (!R || R.status !== 'optimal') return '';
+  const parts = m.vars.map(v => `${nice(R.x[v.id])} ${v.desc || v.id}`);
+  return `${m.sense === 'max' ? 'Best' : 'Lowest-cost'} plan: ${parts.join(', ')}. ${m.objName || 'Objective'} = ${num(R.value)}.`;
+}
+function drawStatus() {
+  const m = S.model, el = $('stat');
+  if (!R || R.status === 'empty') { el.innerHTML = `<div class="status bad"><b>No model yet</b><span>Write an objective and at least one constraint.</span></div>`; return; }
+  if (R.status === 'optimal') {
+    el.innerHTML = `<div class="status"><b>${esc(m.objName || (m.sense === 'max' ? 'Maximum' : 'Minimum'))}: ${num(R.value)}</b><span>${esc(m.vars.map(v => `${v.id} = ${nice(R.x[v.id])}`).join(' · '))}</span></div>`;
+    return;
+  }
+  const msg = { infeasible: ['No feasible plan', 'No plan satisfies every constraint at once. Look for a requirement that conflicts with a limit, or a sign written the wrong way.'],
+    unbounded: ['Unbounded', 'The objective can improve forever. A limit is probably missing, or a sign is reversed.'] }[R.status] || ['Could not solve', R.status];
+  el.innerHTML = `<div class="status bad"><b>${msg[0]}</b><span>${msg[1]} No plan is shown, because there isn't one.</span></div>`;
+}
+function drawResults() {
+  const m = S.model, el = $('v-res');
+  if (!R || R.status !== 'optimal') { el.innerHTML = ''; return; }
+  const plan = `<table><thead><tr><th>Decision</th><th style="text-align:left">Meaning</th><th>Value</th></tr></thead><tbody>${m.vars.map(v => `<tr><td>${esc(v.id)}</td><td style="text-align:left">${esc(v.desc || '')}</td><td>${nice(R.x[v.id])}</td></tr>`).join('')}</tbody></table>`;
+  const cons = `<table><thead><tr><th>Constraint</th><th>Used</th><th></th><th>Limit</th><th>Slack</th><th></th></tr></thead><tbody>${m.cons.map((c, i) => { const r = R.cons[i]; return `<tr><td>${esc(c.name)}</td><td>${num(r.use)}</td><td>${c.sign}</td><td>${num(c.rhs)}</td><td>${num(r.slack)}</td><td>${r.binding ? '<span class="tag">binding</span>' : ''}</td></tr>`; }).join('')}</tbody></table>`;
+  const nb = R.cons.filter(r => r.binding).length + m.vars.filter(v => R.x[v.id] === 0).length;
+  const note = nb > m.vars.length ? `<p class="note">${nb} limits are tight at this plan but there are only ${m.vars.length} decisions, so several constraint lines meet at the same corner.</p>` : '';
+  el.innerHTML = note + plan + cons;
+}
+
+// ---------- Graph (two variables) ----------
+const PAL = ['#1f6fb2', '#d9822b', '#2e8b57', '#b23a8a', '#7a5cc7', '#8a6d1f', '#c0392b', '#138a8a'];
+function drawGraph() {
+  const svg = $('graph'), m = S.model, leg = $('leg');
+  const W = svg.clientWidth || 600, H = W;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  if (m.vars.length !== 2) { svg.innerHTML = `<text x="20" y="40" fill="currentColor" font-size="16">The graph needs exactly two decision variables.</text>`; leg.innerHTML = ''; return; }
+  const [a, b] = m.vars.map(v => v.id);
+  const L = m.cons.map(c => ({ p: +(c.coefs[a] || 0), q: +(c.coefs[b] || 0), r: +c.rhs, s: c.sign, name: c.name }));
+  const xs = [1], ys = [1];
+  L.forEach(l => { if (l.p > 0 && l.r / l.p > 0) xs.push(l.r / l.p); if (l.q > 0 && l.r / l.q > 0) ys.push(l.r / l.q); });
+  if (R && R.status === 'optimal') { xs.push(R.x[a] * 1.3); ys.push(R.x[b] * 1.3); }
+  const big = Math.max(...xs, ...ys);
+  const xm = Math.min(Math.max(...xs) * 1.2, big * 1.2), ym = Math.min(Math.max(...ys) * 1.2, big * 1.2);
+  const pad = { l: 56, r: 16, t: 16, b: 48 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const X = v => pad.l + v / xm * pw, Y = v => pad.t + ph - v / ym * ph;
+  // feasible polygon: intersect half-planes with the view box
+  const hp = L.map(l => ({ p: l.p, q: l.q, r: l.r, s: l.s })).concat([{ p: 1, q: 0, r: 0, s: '>=' }, { p: 0, q: 1, r: 0, s: '>=' }, { p: 1, q: 0, r: xm, s: '<=' }, { p: 0, q: 1, r: ym, s: '<=' }]);
+  const okp = (x, y) => hp.every(h => { const v = h.p * x + h.q * y, t = 1e-7 * Math.max(1, Math.abs(h.r)); return h.s === '<=' ? v <= h.r + t : h.s === '>=' ? v >= h.r - t : Math.abs(v - h.r) <= t; });
+  const pts = [];
+  for (let i = 0; i < hp.length; i++) for (let j = i + 1; j < hp.length; j++) {
+    const A = hp[i], B = hp[j], det = A.p * B.q - A.q * B.p;
+    if (Math.abs(det) < 1e-12) continue;
+    const x = (A.r * B.q - A.q * B.r) / det, y = (A.p * B.r - A.r * B.p) / det;
+    if (okp(x, y) && !pts.some(p => Math.abs(p[0] - x) < 1e-9 && Math.abs(p[1] - y) < 1e-9)) pts.push([x, y]);
+  }
+  let poly = '';
+  if (pts.length >= 3) {
+    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    pts.sort((u, v) => Math.atan2(u[1] - cy, u[0] - cx) - Math.atan2(v[1] - cy, v[0] - cx));
+    poly = `<polygon points="${pts.map(p => `${X(p[0])},${Y(p[1])}`).join(' ')}" fill="var(--plane)" opacity=".75"/>`;
+  }
+  // axes and ticks
+  const step = v => { const e = Math.pow(10, Math.floor(Math.log10(v / 5))), f = v / 5 / e; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * e; };
+  const sx = step(xm), sy = step(ym);
+  let ax = '';
+  for (let v = 0; v <= xm + 1e-9; v += sx) ax += `<line x1="${X(v)}" x2="${X(v)}" y1="${pad.t}" y2="${pad.t + ph}" stroke="var(--line)" stroke-width=".5"/><text x="${X(v)}" y="${pad.t + ph + 18}" text-anchor="middle" font-size="13" fill="var(--soft)">${num(v)}</text>`;
+  for (let v = 0; v <= ym + 1e-9; v += sy) ax += `<line x1="${pad.l}" x2="${pad.l + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width=".5"/><text x="${pad.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="13" fill="var(--soft)">${num(v)}</text>`;
+  ax += `<line x1="${pad.l}" y1="${pad.t + ph}" x2="${pad.l + pw}" y2="${pad.t + ph}" stroke="currentColor"/><line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${pad.t + ph}" stroke="currentColor"/>`;
+  ax += `<text x="${pad.l + pw / 2}" y="${H - 8}" text-anchor="middle" font-size="14" fill="currentColor">${esc(a)}</text><text x="16" y="${pad.t + ph / 2}" text-anchor="middle" font-size="14" fill="currentColor" transform="rotate(-90 16 ${pad.t + ph / 2})">${esc(b)}</text>`;
+  // constraint lines clipped to the box
+  const seg = (p, q, r) => {
+    const cand = [];
+    if (Math.abs(q) > 1e-12) { cand.push([0, r / q], [xm, (r - p * xm) / q]); }
+    if (Math.abs(p) > 1e-12) { cand.push([r / p, 0], [(r - q * ym) / p, ym]); }
+    const inb = cand.filter(([x, y]) => x >= -1e-9 && x <= xm + 1e-9 && y >= -1e-9 && y <= ym + 1e-9);
+    if (inb.length < 2) return null;
+    inb.sort((u, v) => u[0] - v[0] || u[1] - v[1]);
+    return [inb[0], inb[inb.length - 1]];
+  };
+  let lines = '';
+  L.forEach((l, i) => {
+    const sgm = seg(l.p, l.q, l.r); if (!sgm) return;
+    lines += `<line x1="${X(sgm[0][0])}" y1="${Y(sgm[0][1])}" x2="${X(sgm[1][0])}" y2="${Y(sgm[1][1])}" stroke="${PAL[i % PAL.length]}" stroke-width="2.25"/>`;
+  });
+  // objective line and optimum
+  let opt = '';
+  if (R && R.status === 'optimal') {
+    const ox = R.x[a], oy = R.x[b], ca = +(m.obj[a] || 0), cb = +(m.obj[b] || 0);
+    const sg = (ca || cb) ? seg(ca, cb, ca * ox + cb * oy) : null;
+    if (sg) opt += `<line x1="${X(sg[0][0])}" y1="${Y(sg[0][1])}" x2="${X(sg[1][0])}" y2="${Y(sg[1][1])}" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+    const thru = L.filter(l => Math.abs(l.p * ox + l.q * oy - l.r) < 1e-7 * Math.max(1, Math.abs(l.r))).length;
+    const lx = X(ox) > pad.l + pw * 0.6 ? X(ox) - 12 : X(ox) + 12, an = X(ox) > pad.l + pw * 0.6 ? 'end' : 'start';
+    opt += `<circle cx="${X(ox)}" cy="${Y(oy)}" r="7" fill="var(--hi)" stroke="currentColor" stroke-width="2"/><text x="${lx}" y="${Y(oy) - 12}" text-anchor="${an}" font-size="14" font-weight="700" fill="currentColor" stroke="var(--bg)" stroke-width="4" paint-order="stroke">${esc(`(${nice(ox)}, ${nice(oy)})`)}</text>`;
+    if (thru >= 3) opt += `<text x="${lx}" y="${Y(oy) + 22}" text-anchor="${an}" font-size="13" fill="currentColor" stroke="var(--bg)" stroke-width="4" paint-order="stroke">${thru} constraint lines meet here</text>`;
+  }
+  svg.innerHTML = poly + ax + lines + opt;
+  leg.innerHTML = L.map((l, i) => `<span><i style="background:${PAL[i % PAL.length]}"></i>${esc(l.name)}</span>`).join('') + '<span><i style="background:var(--plane)"></i>Feasible region</span><span>Dashed: objective line through the best plan</span>';
+}
+const ro = new ResizeObserver(() => { if (!$('v-gr').hidden) drawGraph(); });
+ro.observe($('graph'));
+
+// ---------- Spreadsheet view ----------
+function drawSheet() {
+  const m = S.model, ids = m.vars.map(v => v.id), ok = R && R.status === 'optimal';
+  const head = `<tr><td class="l"></td>${ids.map(id => `<td class="l"><b>${esc(id)}</b></td>`).join('')}<td class="l"></td><td class="l"></td><td class="l"></td></tr>`;
+  const obj = `<tr><td class="l">${m.sense === 'max' ? 'Unit profit' : 'Unit cost'}</td>${ids.map(id => `<td class="d">${num(+(m.obj[id] || 0))}</td>`).join('')}<td class="l"></td><td class="l"></td><td class="l"></td></tr>`;
+  const sub = `<tr><td class="l"></td>${ids.map(() => '<td class="l"></td>').join('')}<td class="l"><b>Used</b></td><td class="l"></td><td class="l"><b>Limit</b></td></tr>`;
+  const cons = m.cons.map((c, i) => `<tr><td class="l">${esc(c.name)}</td>${ids.map(id => `<td class="d">${num(+(c.coefs[id] || 0))}</td>`).join('')}<td title="=SUMPRODUCT(row, changing cells)">${ok ? num(R.cons[i].use) : ''}</td><td class="l">${c.sign}</td><td class="d">${num(c.rhs)}</td></tr>`).join('');
+  const dec = `<tr><td class="l"><b>Decision</b></td>${ids.map(id => `<td class="c">${ok ? num(R.x[id]) : ''}</td>`).join('')}<td class="l"></td><td class="l"><b>${esc(m.objName || 'Objective')}</b></td><td class="o">${ok ? num(R.value) : ''}</td></tr>`;
+  $('sst').innerHTML = `<table>${head}${obj}${sub}${cons}${dec}</table>`;
+}
+
+// ---------- Report and code ----------
+function drawReport() {
+  const m = S.model, ids = m.vars.map(v => v.id);
+  const L = [];
+  L.push(`${m.title || 'Optimization model'}`);
+  L.push('');
+  if (R && R.status === 'optimal') L.push(planSentence()); else L.push(`Result: ${R ? R.status : 'not solved'}. No plan to report.`);
+  L.push('');
+  L.push('Formulation');
+  L.push(`  Decisions: ${S.f[0] || '(not written yet)'}`);
+  L.push(`  Constraints: ${S.f[1] || '(not written yet)'}`);
+  L.push(`  Measure of performance: ${S.f[2] || '(not written yet)'}`);
+  if (S.kind) L.push(`  Kind of model: ${S.kind}`);
+  L.push('');
+  L.push('Model');
+  toAlgebra(m).split('\n').forEach(l => L.push('  ' + l));
+  L.push(`  ${ids.join(', ')} >= 0`);
+  if (R && R.status === 'optimal') {
+    L.push('');
+    L.push('Constraints at the best plan');
+    m.cons.forEach((c, i) => { const r = R.cons[i]; L.push(`  ${c.name}: uses ${num(r.use)} of ${num(c.rhs)}${r.binding ? ' (binding)' : `, slack ${num(r.slack)}`}`); });
+  }
+  $('rep').textContent = L.join('\n');
+}
+function drawCode() {
+  const m = S.model;
+  const js = `// Your model as a JavaScript object. The page solves it with a\n// two-phase simplex method (the same idea Excel's Simplex LP uses).\nconst model = {\n  sense: '${m.sense}',\n  variables: [${m.vars.map(v => `'${v.id}'`).join(', ')}],   // all >= 0\n  objective: { ${Object.entries(m.obj).map(([k, v]) => `${k}: ${v}`).join(', ')} },\n  constraints: [\n${m.cons.map(c => `    { name: ${JSON.stringify(c.name)}, coefs: { ${Object.entries(c.coefs).map(([k, v]) => `${k}: ${v}`).join(', ')} }, sign: '${c.sign}', rhs: ${c.rhs} },`).join('\n')}\n  ],\n};\n\nconst result = solveLP(model);\n// result.status  -> '${R ? R.status : ''}'\n${R && R.status === 'optimal' ? `// result.x       -> { ${m.vars.map(v => `${v.id}: ${num(R.x[v.id])}`).join(', ')} }\n// result.value   -> ${num(R.value)}` : ''}`;
+  $('code').textContent = js;
+}
+const copy = async (txt, btn) => { try { await navigator.clipboard.writeText(txt); const o = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => btn.textContent = o, 1200); } catch (e) { btn.textContent = 'Copy blocked: select the text instead'; } };
+$('cpRep').onclick = e => copy($('rep').textContent, e.target);
+$('cpJson').onclick = e => copy(JSON.stringify({ format: 'scm478-model/0', ...S.model, formulation: S.f, kind: S.kind }, null, 2), e.target);
+$('load').onclick = () => {
+  try {
+    const j = JSON.parse($('paste').value);
+    if (!j.vars || !j.cons) throw 0;
+    loadModel(j, j.formulation || ['', '', ''], j.kind || '');
+    $('paste').value = '';
+  } catch (e) { $('paste').value = 'That text is not a model copied from this page.'; }
+};
+
+// ---------- Views ----------
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+  S.view = b.dataset.v;
+  document.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-selected', x === b));
+  ['res', 'gr', 'ss', 'rp', 'cd'].forEach(v => $('v-' + v).hidden = v !== S.view);
+  if (S.view === 'gr') drawGraph();
+  save();
+});
+
+// ---------- Loading ----------
+function loadModel(m, f, kind) {
+  S.model = JSON.parse(JSON.stringify(m)); delete S.model.f; delete S.model.kind; delete S.model.formulation; delete S.model.format;
+  S.f = [...f]; S.kind = kind || '';
+  ['fDec', 'fCon', 'fMea'].forEach((id, i) => $(id).value = S.f[i] || '');
+  $('kind').value = S.kind;
+  S.alg = toAlgebra(S.model);
+  setMode(S.mode); update();
+}
+$('blank').onclick = () => { S.mode = 'alg'; S.view = 'res'; loadModel(blankModel(), ['', '', ''], ''); $('alg').value = ''; S.alg = ''; $('algErr').innerHTML = ''; save(); $('alg').focus(); };
+
+function start(d) {
+  let st = d && d.model ? d : null;
+  if (!st) { try { st = JSON.parse(localStorage.getItem('optModeler-v1') || 'null'); } catch (e) {} }
+  if (st && st.model) {
+    S = { ...S, ...st };
+    ['fDec', 'fCon', 'fMea'].forEach((id, i) => $(id).value = S.f[i] || '');
+    $('kind').value = S.kind || '';
+    setMode(S.mode);
+    if (S.mode === 'alg') $('alg').value = S.alg;
+    update();
+    document.querySelector(`[data-v="${S.view}"]`)?.click();
+  } else { S.mode = 'alg'; loadModel(blankModel(), ['', '', ''], ''); $('alg').value = ''; S.alg = ''; }
+}
+window.claude?.hot?.snapshot?.(() => S);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
