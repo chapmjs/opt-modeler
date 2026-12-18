@@ -576,7 +576,7 @@ document.addEventListener('drop', async e => { const f = e.dataTransfer?.files?.
 // ---------- Embedded in TBL Studio ----------
 const showFb = (txt, good) => { const el = $('fb'); el.hidden = false; el.textContent = txt; el.className = good ? 'good' : ''; };
 if (EMBED && OK.includes(PARENT)) {
-  $('sub').hidden = false;
+  $('sub').hidden = P.get('submit') === '0';
   if (P.get('label')) $('sub').textContent = P.get('label').slice(0, 40);
   $('sub').onclick = () => {
     const f = modelFile();
